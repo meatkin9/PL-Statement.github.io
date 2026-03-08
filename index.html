@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>株収支カレンダー＆ポートフォリオ</title>
+  <style>
+    :root {
+      color-scheme: dark; 
+      --bg-color: #000000;
+      --card-bg: #1c1c1e;
+      --card-bg-light: #2c2c2e;
+      --text-main: #ffffff;
+      --text-sub: #ebebf599;
+      --profit-color: #ff453a; 
+      --loss-color: #32d74b;  
+      --accent: #0a84ff;      
+    }
+    body {
+      margin: 0; padding: 0;
+      background-color: var(--bg-color); color: var(--text-main);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      -webkit-font-smoothing: antialiased; padding-bottom: 50px;
+      
+      /* ★追加：入力欄以外でのテキスト選択・カーソル変化を完全に防ぐ魔法 */
+      -webkit-user-select: none;
+      user-select: none;
+    }
+    
+    .container { padding: 20px; max-width: 500px; margin: 0 auto; }
+    
+    .summary-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 20px; }
+    .summary-box { background-color: var(--card-bg); border-radius: 12px; padding: 15px; text-align: center; }
+    .summary-title { font-size: 12px; color: var(--text-sub); margin-bottom: 5px; }
+    .summary-amount { font-size: 20px; font-weight: bold; }
+    
+    .section-title { font-size: 18px; font-weight: bold; margin: 25px 0 10px 0; border-left: 4px solid var(--text-sub); padding-left: 10px; }
+
+    .input-card { background-color: var(--card-bg); border-radius: 16px; padding: 20px; margin-bottom: 20px; }
+    
+    .toggle-group { display: flex; gap: 10px; margin-bottom: 20px; }
+    .toggle-btn {
+      flex: 1; padding: 12px; border: none; border-radius: 8px; background-color: var(--card-bg-light); color: var(--text-sub); font-weight: bold; font-size: 16px; cursor: pointer; transition: 0.2s;
+    }
+    .toggle-btn.active[data-type="buy"] { background-color: var(--profit-color); color: #fff; }
+    .toggle-btn.active[data-type="sell"] { background-color: var(--loss-color); color: #fff; }
+
+    .input-row { display: flex; gap: 10px; margin-bottom: 15px; }
+    .input-group { flex: 1; }
+    .input-group label { display: block; font-size: 12px; color: var(--text-sub); margin-bottom: 6px; }
+    
+    .input-group input {
+      width: 100%; box-sizing: border-box; padding: 12px; border-radius: 8px;
+      border: 1px solid #3a3a3c; background-color: #000; color: #fff; font-size: 16px;
+      
+      /* ★追加：入力欄の中だけは文字の選択やカーソル表示を許可する */
+      -webkit-user-select: auto;
+      user-select: auto;
+    }
+    
+    .action-buttons { display: flex; gap: 8px; margin-top: 10px; }
+    .save-btn {
+      flex: 2; padding: 14px; border: none; border-radius: 8px;
+      background-color: var(--accent); color: #ffffff; font-size: 16px; font-weight: bold; cursor: pointer;
+    }
+    .save-btn.edit-mode { background-color: var(--profit-color); }
+    .cancel-btn {
+      flex: 1; padding: 14px; border: none; border-radius: 8px;
+      background-color: #3a3a3c; color: #ffffff; font-size: 14px; font-weight: bold; cursor: pointer; display: none;
+    }
+    .delete-btn {
+      flex: 1; padding: 14px; border: 1px solid var(--profit-color); border-radius: 8px;
+      background-color: transparent; color: var(--profit-color); font-size: 14px; font-weight: bold; cursor: pointer; display: none;
+    }
+
+    .holdings-list, .history-list { display: flex; flex-direction: column; gap: 10px; }
+    .item-card {
+      background-color: var(--card-bg); border-radius: 12px; padding: 16px; display: flex; justify-content: space-between; align-items: center; cursor: pointer;
+    }
+    .item-card:active { opacity: 0.7; }
+    .item-left .title { font-size: 16px; font-weight: bold; margin-bottom: 4px; }
+    .item-left .sub { font-size: 12px; color: var(--text-sub); }
+    .item-right { text-align: right; }
+    .item-right .amount { font-size: 16px; font-weight: bold; }
+    
+    .sell-badge {
+      display: inline-block; background-color: var(--accent); color: #fff; font-size: 10px; padding: 2px 6px; border-radius: 4px; margin-top: 4px;
+    }
+
+    .tabs { display: flex; background-color: var(--card-bg); border-radius: 8px; padding: 4px; margin-bottom: 10px; }
+    .tab { flex: 1; text-align: center; padding: 8px 0; font-size: 14px; border-radius: 6px; color: var(--text-sub); cursor: pointer; }
+    .tab.active { background-color: var(--card-bg-light); color: var(--text-main); font-weight: bold; }
+
+    .text-profit { color: var(--profit-color); }
+    .text-loss { color: var(--loss-color); }
+  </style>
+</head>
+<body>
+
+<div class="container">
+  
+  <div class="summary-grid">
+    <div class="summary-box">
+      <div class="summary-title">保有中の総額(取得額)</div>
+      <div class="summary-amount" id="totalHoldingsValue">¥0</div>
+    </div>
+    <div class="summary-box">
+      <div class="summary-title" id="profitTitle">今月の確定損益</div>
+      <div class="summary-amount" id="totalRealizedProfit">¥0</div>
+    </div>
+  </div>
+
+  <div class="input-card" id="inputSection">
+    
+    <div class="toggle-group">
+      <button class="toggle-btn active" data-type="buy" onclick="setTradeType('buy')">買い</button>
+      <button class="toggle-btn" data-type="sell" onclick="setTradeType('sell')">売り</button>
+    </div>
+
+    <div class="input-row">
+      <div class="input-group">
+        <label>取引日 (タップで変更)</label>
+        <input type="date" id="tradeDate">
+      </div>
+    </div>
+
+    <div class="input-row">
+      <div class="input-group">
+        <label>コード</label>
+        <input type="text" id="stockCode" placeholder="例: 7203" autocomplete="off" oninput="autoFillName()">
+      </div>
+      <div class="input-group">
+        <label>銘柄名</label>
+        <input type="text" id="stockName" placeholder="例: トヨタ" autocomplete="off" oninput="autoFillCode()">
+      </div>
+    </div>
+
+    <div class="input-row">
+      <div class="input-group">
+        <label>株数</label>
+        <input type="number" id="sharesInput" placeholder="例: 100">
+      </div>
+      <div class="input-group">
+        <label id="priceLabel">取得単価</label>
+        <input type="number" id="priceInput" placeholder="1株の値段">
+      </div>
+    </div>
+
+    <div class="action-buttons">
+      <button class="delete-btn" id="deleteBtn" onclick="deleteTransaction()">削除</button>
+      <button class="cancel-btn" id="cancelBtn" onclick="cancelEdit()">キャンセル</button>
+      <button class="save-btn" id="saveBtn" onclick="saveTransaction()">記録する</button>
+    </div>
+  </div>
+
+  <div class="section-title">保有中の銘柄</div>
+  <div class="holdings-list" id="holdingsContainer"></div>
+
+  <div class="section-title">確定損益・履歴 (タップで編集)</div>
+  <div class="tabs">
+    <div class="tab active" onclick="changeTab('month')">月間</div>
+    <div class="tab" onclick="changeTab('year')">年間</div>
+    <div class="tab" onclick="changeTab('all')">全期間</div>
+  </div>
+  <div class="history-list" id="historyContainer"></div>
+
+</div>
+
+<script>
+  let transactions = JSON.parse(localStorage.getItem('stockLedgerV1')) || [];
+  let stockDict = JSON.parse(localStorage.getItem('stockDictionary')) || {};
+  let nameToCodeDict = JSON.parse(localStorage.getItem('nameToCodeDictionary')) || {};
+  
+  let currentTradeType = 'buy';
+  let currentTab = 'month';
+  let editingId = null; 
+
+  window.onload = () => {
+    setTodayDate();
+    calculateAndRender();
+  };
+
+  function setTodayDate() {
+    const tzoffset = (new Date()).getTimezoneOffset() * 60000;
+    const localISOTime = (new Date(Date.now() - tzoffset)).toISOString().split('T')[0];
+    document.getElementById('tradeDate').value = localISOTime;
+  }
+
+  function setTradeType(type) {
+    currentTradeType = type;
+    document.querySelectorAll('.toggle-btn').forEach(btn => btn.classList.remove('active'));
+    document.querySelector(`.toggle-btn[data-type="${type}"]`).classList.add('active');
+    document.getElementById('priceLabel').innerText = type === 'buy' ? '取得単価' : '売却単価';
+  }
+
+  function autoFillName() {
+    const code = document.getElementById('stockCode').value.trim();
+    if (stockDict[code]) document.getElementById('stockName').value = stockDict[code];
+  }
+
+  function autoFillCode() {
+    const name = document.getElementById('stockName').value.trim();
+    if (nameToCodeDict[name]) document.getElementById('stockCode').value = nameToCodeDict[name];
+  }
+
+  function prepareSell(code, name) {
+    cancelEdit(); 
+    setTradeType('sell');
+    document.getElementById('stockCode').value = code;
+    document.getElementById('stockName').value = name;
+    document.getElementById('sharesInput').value = '';
+    document.getElementById('priceInput').value = '';
+    
+    document.getElementById('cancelBtn').style.display = 'block';
+    
+    document.getElementById('priceInput').focus();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function editTransaction(id) {
+    const tx = transactions.find(t => t.id === id);
+    if (!tx) return;
+    
+    editingId = id;
+    setTradeType(tx.type);
+    
+    let dateVal = tx.date;
+    if (dateVal.includes('T')) dateVal = dateVal.split('T')[0];
+    
+    document.getElementById('tradeDate').value = dateVal;
+    document.getElementById('stockCode').value = tx.code;
+    document.getElementById('stockName').value = tx.name;
+    document.getElementById('sharesInput').value = tx.shares;
+    document.getElementById('priceInput').value = tx.price;
+    
+    const saveBtn = document.getElementById('saveBtn');
+    saveBtn.innerText = '更新する';
+    saveBtn.classList.add('edit-mode');
+    
+    document.getElementById('cancelBtn').style.display = 'block';
+    document.getElementById('deleteBtn').style.display = 'block';
+    
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function cancelEdit() {
+    editingId = null;
+    const saveBtn = document.getElementById('saveBtn');
+    saveBtn.innerText = '記録する';
+    saveBtn.classList.remove('edit-mode');
+    
+    document.getElementById('cancelBtn').style.display = 'none';
+    document.getElementById('deleteBtn').style.display = 'none';
+    
+    document.getElementById('sharesInput').value = '';
+    document.getElementById('priceInput').value = '';
+    document.getElementById('stockCode').value = '';
+    document.getElementById('stockName').value = '';
+    setTodayDate();
+    setTradeType('buy');
+  }
+
+  function deleteTransaction() {
+    if (!editingId) return;
+    
+    if (confirm("この記録を削除しますか？\n（関連する保有株や合計金額も自動で再計算されます）")) {
+      transactions = transactions.filter(t => t.id !== editingId);
+      localStorage.setItem('stockLedgerV1', JSON.stringify(transactions));
+      cancelEdit();
+      calculateAndRender();
+    }
+  }
+
+  function changeTab(tab) {
+    currentTab = tab;
+    document.querySelectorAll('.tab').forEach(el => el.classList.remove('active'));
+    event.target.classList.add('active');
+    const titles = { 'month': '今月の確定損益', 'year': '今年の確定損益', 'all': '全期間の確定損益' };
+    document.getElementById('profitTitle').innerText = titles[tab];
+    calculateAndRender();
+  }
+
+  function saveTransaction() {
+    const tradeDate = document.getElementById('tradeDate').value;
+    const code = document.getElementById('stockCode').value.trim();
+    const name = document.getElementById('stockName').value.trim();
+    const shares = parseFloat(document.getElementById('sharesInput').value);
+    const price = parseFloat(document.getElementById('priceInput').value);
+
+    if (!tradeDate || !code || !name || isNaN(shares) || isNaN(price)) {
+      alert("すべての項目に入力してください。");
+      return;
+    }
+
+    stockDict[code] = name;
+    nameToCodeDict[name] = code;
+    localStorage.setItem('stockDictionary', JSON.stringify(stockDict));
+    localStorage.setItem('nameToCodeDictionary', JSON.stringify(nameToCodeDict));
+
+    if (editingId) {
+      const index = transactions.findIndex(t => t.id === editingId);
+      if (index > -1) {
+        transactions[index] = { ...transactions[index], date: tradeDate, type: currentTradeType, code: code, name: name, shares: shares, price: price };
+      }
+    } else {
+      const tx = { id: Date.now(), date: tradeDate, type: currentTradeType, code: code, name: name, shares: shares, price: price };
+      transactions.push(tx);
+    }
+
+    localStorage.setItem('stockLedgerV1', JSON.stringify(transactions));
+    cancelEdit();
+    calculateAndRender();
+  }
+
+  function calculateAndRender() {
+    let portfolio = {};
+    let totalHoldingsValue = 0;
+    
+    const historyContainer = document.getElementById('historyContainer');
+    historyContainer.innerHTML = '';
+    let displayRealizedProfit = 0;
+
+    const now = new Date();
+    const cMonth = now.getMonth();
+    const cYear = now.getFullYear();
+
+    let sortedTx = [...transactions].sort((a, b) => new Date(a.date) - new Date(b.date));
+    let historyElements = [];
+
+    sortedTx.forEach(tx => {
+      if (!portfolio[tx.code]) portfolio[tx.code] = { code: tx.code, name: tx.name, shares: 0, avgCost: 0 };
+      let p = portfolio[tx.code];
+      let realizedProfitForThisTx = null;
+
+      if (tx.type === 'buy') {
+        let totalCostBefore = p.shares * p.avgCost;
+        let newCost = tx.shares * tx.price;
+        p.shares += tx.shares;
+        p.avgCost = (totalCostBefore + newCost) / p.shares;
+      } 
+      else if (tx.type === 'sell') {
+        realizedProfitForThisTx = (tx.price - p.avgCost) * tx.shares;
+        p.shares -= tx.shares;
+      }
+
+      const txDate = new Date(tx.date);
+      let showInHistory = false;
+      if (currentTab === 'month' && txDate.getMonth() === cMonth && txDate.getFullYear() === cYear) showInHistory = true;
+      if (currentTab === 'year' && txDate.getFullYear() === cYear) showInHistory = true;
+      if (currentTab === 'all') showInHistory = true;
+
+      if (showInHistory) {
+        if (realizedProfitForThisTx !== null) displayRealizedProfit += realizedProfitForThisTx;
+
+        let rightSideHTML = '';
+        if (tx.type === 'sell') {
+          const color = realizedProfitForThisTx >= 0 ? 'text-profit' : 'text-loss';
+          const sign = realizedProfitForThisTx >= 0 ? '+' : '';
+          rightSideHTML = `<div class="amount ${color}">${sign}${Math.round(realizedProfitForThisTx).toLocaleString()}円</div>
+                           <div class="sub">売却</div>`;
+        } else {
+          rightSideHTML = `<div class="amount">${(tx.price * tx.shares).toLocaleString()}円</div>
+                           <div class="sub">買付</div>`;
+        }
+
+        historyElements.unshift(`
+          <div class="item-card" onclick="editTransaction(${tx.id})">
+            <div class="item-left">
+              <div class="sub">${txDate.toLocaleDateString('ja-JP')}</div>
+              <div class="title">${tx.name}</div>
+              <div class="sub">${tx.type === 'buy'?'買':'売'} ${tx.shares}株 (@${tx.price}円)</div>
+            </div>
+            <div class="item-right">
+              ${rightSideHTML}
+            </div>
+          </div>
+        `);
+      }
+    });
+
+    historyContainer.innerHTML = historyElements.join('');
+
+    const holdingsContainer = document.getElementById('holdingsContainer');
+    holdingsContainer.innerHTML = '';
+    
+    Object.values(portfolio).forEach(p => {
+      if (p.shares > 0) {
+        let currentValue = p.shares * p.avgCost;
+        totalHoldingsValue += currentValue;
+
+        holdingsContainer.innerHTML += `
+          <div class="item-card" onclick="prepareSell('${p.code}', '${p.name}')">
+            <div class="item-left">
+              <div class="title">${p.name} <span style="font-size:12px; font-weight:normal;">(${p.code})</span></div>
+              <div class="sub">保有: ${p.shares}株 (平均取得単価: ${Math.round(p.avgCost)}円)</div>
+            </div>
+            <div class="item-right">
+              <div class="amount">${Math.round(currentValue).toLocaleString()}円</div>
+              <div class="sell-badge">タップで売却</div>
+            </div>
+          </div>
+        `;
+      }
+    });
+
+    document.getElementById('totalHoldingsValue').innerText = '¥' + Math.round(totalHoldingsValue).toLocaleString();
+    
+    const profitEl = document.getElementById('totalRealizedProfit');
+    profitEl.innerText = (displayRealizedProfit >= 0 ? '+' : '') + Math.round(displayRealizedProfit).toLocaleString() + '円';
+    profitEl.className = 'summary-amount ' + (displayRealizedProfit >= 0 ? 'text-profit' : 'text-loss');
+  }
+</script>
+
+</body>
+</html>
